@@ -37,11 +37,11 @@ jobs:
         run: |
           if [ "${{ steps.semgrep_scan.outcome }}" == "failure" ]; then
             echo "::warning title=Quality Gate SAST (Aviso)::Se detectaron >= 1 hallazgos de severidad ERROR en Semgrep. El pipeline continúa (continue-on-error: true)."
-            echo "### ⚠️ Quality Gate SAST (No Bloqueante): AVISO" >> $GITHUB_STEP_SUMMARY
+            echo "### Quality Gate SAST (No Bloqueante): AVISO" >> $GITHUB_STEP_SUMMARY
             echo "- **Umbral superado:** >= 1 hallazgo con severidad \`ERROR\`." >> $GITHUB_STEP_SUMMARY
             echo "- **Acción:** No bloquea el pipeline; informe exportado a DefectDojo para triaje." >> $GITHUB_STEP_SUMMARY
           else
-            echo "### ✅ Quality Gate SAST (No Bloqueante): SUPERADO" >> $GITHUB_STEP_SUMMARY
+            echo "### Quality Gate SAST (No Bloqueante): SUPERADO" >> $GITHUB_STEP_SUMMARY
           fi
 
       - name: Guardar informe SAST
