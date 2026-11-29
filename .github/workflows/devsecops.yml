@@ -2,9 +2,7 @@ name: Pipeline DevSecOps - OWASP Juice Shop
 
 on:
   push:
-    branches: ['**']
   pull_request:
-    branches: ['**']
 
 jobs:
   # ETAPA 1: Validación de compilación
@@ -20,18 +18,31 @@ jobs:
 
   # ETAPA 2A (Paralelo): Análisis estático de código (SAST)
   sast:
-    name: 2A. SAST (Semgrep)
+    name: 2A. SAST (Semgrep - Quality Gate No Bloqueante)
     runs-on: ubuntu-latest
     needs: build
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Ejecutar Semgrep (Modo Aviso)
+      - name: Ejecutar Semgrep y evaluar Quality Gate (Umbral >= 1 error)
+        id: semgrep_scan
         continue-on-error: true
         run: |
           docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep \
             semgrep --config=auto --error --json -o /src/semgrep-report.json /src
+
+      - name: Registrar resultado del Quality Gate No Bloqueante (SAST)
+        if: always()
+        run: |
+          if [ "${{ steps.semgrep_scan.outcome }}" == "failure" ]; then
+            echo "::warning title=Quality Gate SAST (Aviso)::Se detectaron >= 1 hallazgos de severidad ERROR en Semgrep. El pipeline continúa (continue-on-error: true)."
+            echo "### ⚠️ Quality Gate SAST (No Bloqueante): AVISO" >> $GITHUB_STEP_SUMMARY
+            echo "- **Umbral superado:** >= 1 hallazgo con severidad \`ERROR\`." >> $GITHUB_STEP_SUMMARY
+            echo "- **Acción:** No bloquea el pipeline; informe exportado a DefectDojo para triaje." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ✅ Quality Gate SAST (No Bloqueante): SUPERADO" >> $GITHUB_STEP_SUMMARY
+          fi
 
       - name: Guardar informe SAST
         if: always()
@@ -42,7 +53,7 @@ jobs:
 
   # ETAPA 2B (Paralelo): Análisis de dependencias (SCA)
   sca:
-    name: 2B. SCA (OWASP Dependency-Check)
+    name: 2B. SCA (Dependency-Check - Quality Gate No Bloqueante)
     runs-on: ubuntu-latest
     needs: build
     steps:
@@ -52,7 +63,8 @@ jobs:
       - name: Generar package-lock.json
         run: npm install --package-lock-only --ignore-scripts
 
-      - name: Ejecutar OWASP Dependency-Check (Modo Aviso)
+      - name: Ejecutar OWASP Dependency-Check y evaluar Quality Gate (Umbral CVSS >= 7.0)
+        id: sca_scan
         continue-on-error: true
         run: |
           docker run --rm -v "${{ github.workspace }}:/src" owasp/dependency-check \
@@ -60,6 +72,18 @@ jobs:
             --format JSON \
             --out /src/dependency-check-report.json \
             --failOnCVSS 7
+
+      - name: Registrar resultado del Quality Gate No Bloqueante (SCA)
+        if: always()
+        run: |
+          if [ "${{ steps.sca_scan.outcome }}" == "failure" ]; then
+            echo "::warning title=Quality Gate SCA (Aviso)::Se detectaron dependencias vulnerables con CVSS >= 7.0. El pipeline continúa (continue-on-error: true)."
+            echo "### Quality Gate SCA (No Bloqueante): AVISO" >> $GITHUB_STEP_SUMMARY
+            echo "- **Umbral superado:** Vulnerabilidades con \`CVSS >= 7.0\` (Alta/Crítica)." >> $GITHUB_STEP_SUMMARY
+            echo "- **Acción:** No bloquea el pipeline; informe exportado a DefectDojo para triaje." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### Quality Gate SCA (No Bloqueante): SUPERADO" >> $GITHUB_STEP_SUMMARY
+          fi
 
       - name: Guardar informe SCA
         if: always()
@@ -70,14 +94,14 @@ jobs:
 
   # ETAPA 3: Seguridad de Infraestructura (IaC) tras SAST y SCA
   iac:
-    name: 3. IaC (Checkov - Bloqueante)
+    name: 3. IaC (Checkov - Quality Gate Bloqueante)
     runs-on: ubuntu-latest
     needs: [sast, sca]
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Ejecutar Checkov sobre Dockerfile
+      - name: Ejecutar Checkov sobre Dockerfile (Bloqueante si >= 1 fallo)
         run: |
           docker run --rm -v "${{ github.workspace }}:/src" bridgecrew/checkov \
             -f /src/Dockerfile --framework dockerfile -o json > checkov-report.json
