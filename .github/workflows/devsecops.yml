@@ -67,30 +67,21 @@ jobs:
         id: sca_scan
         continue-on-error: true
         run: |
+          mkdir -p "${{ github.workspace }}/sca-out"
+          chmod 777 "${{ github.workspace }}/sca-out"
           docker run --rm -v "${{ github.workspace }}:/src" owasp/dependency-check \
             --scan /src/package-lock.json \
+            --nvdApiKey "${{ secrets.NVD_API_KEY }}" \
             --format JSON \
-            --out /src/dependency-check-report.json \
+            --out /src/sca-out/dependency-check-report.json \
             --failOnCVSS 7
-
-      - name: Registrar resultado del Quality Gate No Bloqueante (SCA)
-        if: always()
-        run: |
-          if [ "${{ steps.sca_scan.outcome }}" == "failure" ]; then
-            echo "::warning title=Quality Gate SCA (Aviso)::Se detectaron dependencias vulnerables con CVSS >= 7.0. El pipeline continúa (continue-on-error: true)."
-            echo "### Quality Gate SCA (No Bloqueante): AVISO" >> $GITHUB_STEP_SUMMARY
-            echo "- **Umbral superado:** Vulnerabilidades con \`CVSS >= 7.0\` (Alta/Crítica)." >> $GITHUB_STEP_SUMMARY
-            echo "- **Acción:** No bloquea el pipeline; informe exportado a DefectDojo para triaje." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "### Quality Gate SCA (No Bloqueante): SUPERADO" >> $GITHUB_STEP_SUMMARY
-          fi
 
       - name: Guardar informe SCA
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: informe-sca
-          path: dependency-check-report.json
+          path: sca-out/dependency-check-report.json
 
   # ETAPA 3: Seguridad de Infraestructura (IaC) tras SAST y SCA
   iac:
