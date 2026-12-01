@@ -50,16 +50,24 @@ jobs:
       - name: Generar package-lock.json
         run: npm install --package-lock-only --ignore-scripts
 
-      - name: Ejecutar auditoría SCA (Umbral High/Critical)
+      - name: Ejecutar OWASP Dependency-Check y evaluar Quality Gate (Umbral CVSS >= 7.0)
+        id: sca_scan
         continue-on-error: true
-        run: npm audit --json --audit-level=high > dependency-check-report.json
+        run: |
+          mkdir -p "${{ github.workspace }}/sca-out"
+          chmod 777 "${{ github.workspace }}/sca-out"
+          docker run --rm -v "${{ github.workspace }}:/src" owasp/dependency-check \
+            --scan /src/package-lock.json \
+            --format XML \
+            --out /src/sca-out \
+            --failOnCVSS 7
 
       - name: Guardar informe SCA
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: informe-sca
-          path: dependency-check-report.json
+          path: sca-out/dependency-check-report.xml
 
   # ETAPA 3: Seguridad de Infraestructura (IaC) tras SAST y SCA
   iac:
@@ -112,32 +120,40 @@ jobs:
       - name: Subir informe SAST (Semgrep) a DefectDojo
         if: always()
         run: |
-          curl -sS -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
+          sed -i -E 's/"severity":[[:space:]]*"(CRITICAL|HIGH)"/"severity": "ERROR"/g; s/"severity":[[:space:]]*"MEDIUM"/"severity": "WARNING"/g; s/"severity":[[:space:]]*"LOW"/"severity": "INFO"/g' reports/informe-sast/semgrep-report.json
+          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+            -H "Host: 127.0.0.1:42003" \
             -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
             -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
             -F "scan_type=Semgrep JSON Report" \
+            -F "scan_date=$(date +%Y-%m-%d)" \
             -F "active=true" \
-            -F "verified=false" \
+            -F "close_old_findings=true" \
             -F "file=@reports/informe-sast/semgrep-report.json"
 
-      - name: Subir informe SCA a DefectDojo
+      - name: Subir informe SCA (OWASP Dependency-Check) a DefectDojo
         if: always()
         run: |
-          curl -sS -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
+          XML_FILE=$(find reports -name "dependency-check-report.xml" | head -n 1)
+          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+            -H "Host: 127.0.0.1:42003" \
             -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
             -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
-            -F "scan_type=NPM Audit Scan" \
+            -F "scan_type=Dependency Check Scan" \
+            -F "scan_date=$(date +%Y-%m-%d)" \
             -F "active=true" \
-            -F "verified=false" \
-            -F "file=@reports/informe-sca/dependency-check-report.json"
+            -F "close_old_findings=true" \
+            -F "file=@${XML_FILE}"
 
       - name: Subir informe IaC (Checkov) a DefectDojo
         if: always()
         run: |
-          curl -sS -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
+          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+            -H "Host: 127.0.0.1:42003" \
             -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
             -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
             -F "scan_type=Checkov Scan" \
+            -F "scan_date=$(date +%Y-%m-%d)" \
             -F "active=true" \
-            -F "verified=false" \
+            -F "close_old_findings=true" \
             -F "file=@reports/informe-iac/checkov-report.json"
