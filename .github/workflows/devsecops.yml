@@ -123,13 +123,12 @@ jobs:
         if: always()
         run: |
           sed -i -E 's/"severity":[[:space:]]*"(CRITICAL|HIGH)"/"severity": "ERROR"/g; s/"severity":[[:space:]]*"MEDIUM"/"severity": "WARNING"/g; s/"severity":[[:space:]]*"LOW"/"severity": "INFO"/g' reports/informe-sast/semgrep-report.json
-          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
             -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
             -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
             -F "scan_type=Semgrep JSON Report" \
-            -F "scan_date=$(date +%Y-%m-%d)" \
             -F "active=true" \
-            -F "close_old_findings=true" \
+            -F "verified=false" \
             -F "file=@reports/informe-sast/semgrep-report.json"
 
       - name: Subir informe SCA a DefectDojo
@@ -138,33 +137,30 @@ jobs:
           XML_FILE=$(find reports -name "dependency-check-report.xml" | head -n 1)
           JSON_FILE=$(find reports -name "npm-audit.json" | head -n 1)
           if [ -n "$XML_FILE" ]; then
-            curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+            curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
               -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
               -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
               -F "scan_type=Dependency Check Scan" \
-              -F "scan_date=$(date +%Y-%m-%d)" \
               -F "active=true" \
-              -F "close_old_findings=true" \
+              -F "verified=false" \
               -F "file=@${XML_FILE}"
           else
-            curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+            curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
               -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
               -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
               -F "scan_type=NPM Audit v7+ Scan" \
-              -F "scan_date=$(date +%Y-%m-%d)" \
               -F "active=true" \
-              -F "close_old_findings=true" \
+              -F "verified=false" \
               -F "file=@${JSON_FILE}"
           fi
 
       - name: Subir informe IaC (Checkov) a DefectDojo
         if: always()
         run: |
-          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/reimport-scan/" \
+          curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
             -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
             -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
             -F "scan_type=Checkov Scan" \
-            -F "scan_date=$(date +%Y-%m-%d)" \
             -F "active=true" \
-            -F "close_old_findings=true" \
+            -F "verified=false" \
             -F "file=@reports/informe-iac/checkov-report.json"
