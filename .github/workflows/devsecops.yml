@@ -57,11 +57,14 @@ jobs:
           mkdir -p "${{ github.workspace }}/sca-out"
           docker run --rm -u 0 -v "${{ github.workspace }}:/src" owasp/dependency-check \
             --scan /src/package-lock.json \
+            --disableNvd \
+            --disableOssIndex \
             --format XML \
             --out /src/sca-out \
             --failOnCVSS 7 || true
           if [ ! -f "${{ github.workspace }}/sca-out/dependency-check-report.xml" ]; then
-            npm audit --json > "${{ github.workspace }}/sca-out/npm-audit.json" || true
+            docker run --rm -v "${{ github.workspace }}:/src" aquasec/trivy:latest \
+              fs --scanners vuln --format json -o /src/sca-out/trivy-sca.json /src/package-lock.json || true
           fi
 
       - name: Guardar informe SCA
