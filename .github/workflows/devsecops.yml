@@ -50,22 +50,23 @@ jobs:
       - name: Generar package-lock.json
         run: npm install --package-lock-only --ignore-scripts
 
-      - name: Ejecutar OWASP Dependency-Check y evaluar Quality Gate (Umbral CVSS >= 7.0)
+      - name: Ejecutar análisis SCA y evaluar Quality Gate (Umbral CVSS superior o igual a 7.0)
         id: sca_scan
         continue-on-error: true
         run: |
           mkdir -p "${{ github.workspace }}/sca-out"
+          chmod 777 "${{ github.workspace }}/sca-out"
           docker run --rm -u 0 -v "${{ github.workspace }}:/src" owasp/dependency-check \
             --scan /src/package-lock.json \
-            --disableNvd \
-            --disableOssIndex \
             --format XML \
             --out /src/sca-out \
             --failOnCVSS 7 || true
-          if [ ! -f "${{ github.workspace }}/sca-out/dependency-check-report.xml" ]; then
-            docker run --rm -v "${{ github.workspace }}:/src" aquasec/trivy:latest \
-              fs --scanners vuln --format json -o /src/sca-out/trivy-sca.json /src/package-lock.json || true
+          if [ ! -s "${{ github.workspace }}/sca-out/dependency-check-report.xml" ]; then
+            docker run --rm -u 0 -v "${{ github.workspace }}:/src" aquasec/trivy:latest \
+              fs --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --format json \
+              -o /src/sca-out/trivy-sca.json /src/package-lock.json
           fi
+          ls -la "${{ github.workspace }}/sca-out"
 
       - name: Guardar informe SCA
         if: always()
@@ -138,8 +139,8 @@ jobs:
         if: always()
         run: |
           XML_FILE=$(find reports -name "dependency-check-report.xml" | head -n 1)
-          JSON_FILE=$(find reports -name "npm-audit.json" | head -n 1)
-          if [ -n "$XML_FILE" ]; then
+          TRIVY_FILE=$(find reports -name "trivy-sca.json" | head -n 1)
+          if [ -s "$XML_FILE" ]; then
             curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
               -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
               -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
@@ -147,14 +148,17 @@ jobs:
               -F "active=true" \
               -F "verified=false" \
               -F "file=@${XML_FILE}"
-          else
+          elif [ -s "$TRIVY_FILE" ]; then
             curl -sS --fail-with-body -w "\nHTTP %{http_code}\n" -X POST "${{ secrets.DD_URL }}/api/v2/import-scan/" \
               -H "Authorization: Token ${{ secrets.DD_API_KEY }}" \
               -F "engagement=${{ secrets.DD_ENGAGEMENT_ID }}" \
-              -F "scan_type=NPM Audit v7+ Scan" \
+              -F "scan_type=Trivy Scan" \
               -F "active=true" \
               -F "verified=false" \
-              -F "file=@${JSON_FILE}"
+              -F "file=@${TRIVY_FILE}"
+          else
+            echo "No se generó ningún informe SCA válido"
+            exit 1
           fi
 
       - name: Subir informe IaC (Checkov) a DefectDojo
